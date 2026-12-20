@@ -20,11 +20,11 @@ export class DeviceService {
 		);
 		this.getDevicesStmt = this.db.prepare(
 			`SELECT d.device_id as id, d.caption, d.type,
-			 (SELECT COUNT(*) FROM subscriptions WHERE user_id = d.user_id) as subscriptions
+			 (SELECT COUNT(*) FROM subscriptions WHERE user_id = d.user_id AND is_deleted = 0) as subscriptions
 			 FROM devices d WHERE d.user_id = ?`,
 		);
 		this.countSubscriptionsStmt = this.db.prepare(
-			"SELECT COUNT(*) as count FROM subscriptions WHERE user_id = ?",
+			"SELECT COUNT(*) as count FROM subscriptions WHERE user_id = ? AND is_deleted = 0",
 		);
 	}
 
