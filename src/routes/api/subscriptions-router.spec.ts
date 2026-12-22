@@ -155,6 +155,75 @@ describe("SubscriptionsApiRouter", () => {
 		expect(res.status).toBe(400);
 	});
 
+	it("should return 400 on PUT with empty, missing-key, or non-JSON-container payloads", async () => {
+		const badPayloads = [
+			"",
+			"   ",
+			JSON.stringify({}),
+			JSON.stringify({ feeds: ["http://feed1.xml"] }),
+			JSON.stringify({ urls: null }),
+			JSON.stringify(null),
+			JSON.stringify(123),
+			"invalid json",
+		];
+
+		for (const body of badPayloads) {
+			const req = new Request(
+				"http://localhost/api/2/subscriptions/alex/device.json",
+				{
+					method: "PUT",
+					headers: { "Content-Type": "application/json" },
+					body,
+				},
+			);
+			const res = await router.handle(req, ["alex", "device.json"]);
+			expect(res.status).toBe(400);
+		}
+		expect(subServiceMock.setSubscriptions).not.toHaveBeenCalled();
+	});
+
+	it("should accept explicit empty array on PUT", async () => {
+		const req = new Request(
+			"http://localhost/api/2/subscriptions/alex/device.json",
+			{
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify([]),
+			},
+		);
+		const res = await router.handle(req, ["alex", "device.json"]);
+		expect(res.status).toBe(200);
+		expect(subServiceMock.setSubscriptions).toHaveBeenCalledWith(1, []);
+	});
+
+	it("should accept valid plain-text URL list on PUT .txt and reject non-URL lines", async () => {
+		const validReq = new Request(
+			"http://localhost/api/2/subscriptions/alex/device.txt",
+			{
+				method: "PUT",
+				headers: { "Content-Type": "text/plain" },
+				body: "https://feed1.xml\nhttp://feed2.xml\n",
+			},
+		);
+		const validRes = await router.handle(validReq, ["alex", "device.txt"]);
+		expect(validRes.status).toBe(200);
+		expect(subServiceMock.setSubscriptions).toHaveBeenCalledWith(1, [
+			"https://feed1.xml",
+			"http://feed2.xml",
+		]);
+
+		const invalidReq = new Request(
+			"http://localhost/api/2/subscriptions/alex/device.txt",
+			{
+				method: "PUT",
+				headers: { "Content-Type": "text/plain" },
+				body: "null\nnot-a-url\n",
+			},
+		);
+		const invalidRes = await router.handle(invalidReq, ["alex", "device.txt"]);
+		expect(invalidRes.status).toBe(400);
+	});
+
 	it("should update subscriptions on POST and return service timestamp", async () => {
 		const req = new Request(
 			"http://localhost/api/2/subscriptions/alex/device.json",

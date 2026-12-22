@@ -68,6 +68,15 @@ export class SubscriptionsApiRouter implements ApiSubRouter {
 		);
 	}
 
+	private isHttpUrl(value: string): boolean {
+		try {
+			const parsed = new URL(value);
+			return parsed.protocol === "http:" || parsed.protocol === "https:";
+		} catch {
+			return false;
+		}
+	}
+
 	/**
 	 * Overwrites subscriptions with a full list for the authenticated user (PUT or POST array).
 	 */
@@ -76,6 +85,10 @@ export class SubscriptionsApiRouter implements ApiSubRouter {
 			let urls: string[] = [];
 			const text = await req.text();
 			const trimmed = text.trim();
+			if (!trimmed) {
+				return Response.json({ error: "Invalid payload" }, { status: 400 });
+			}
+
 			if (trimmed.startsWith("[")) {
 				const parsed = JSON.parse(text) as unknown;
 				if (!this.isStringArray(parsed)) {
@@ -84,16 +97,28 @@ export class SubscriptionsApiRouter implements ApiSubRouter {
 				urls = parsed;
 			} else if (trimmed.startsWith("{")) {
 				const body = JSON.parse(text) as Record<string, unknown>;
-				const rawUrls = body.urls ?? body.add ?? [];
+				const rawUrls = body.urls ?? body.add;
 				if (!this.isStringArray(rawUrls)) {
 					return Response.json({ error: "Invalid payload" }, { status: 400 });
 				}
 				urls = rawUrls;
 			} else {
+				const pathname = new URL(req.url).pathname;
+				const contentType = req.headers.get("content-type") ?? "";
+				if (
+					pathname.endsWith(".json") ||
+					contentType.toLowerCase().includes("application/json")
+				) {
+					return Response.json({ error: "Invalid payload" }, { status: 400 });
+				}
+
 				urls = text
 					.split("\n")
 					.map((s) => s.trim())
 					.filter(Boolean);
+				if (urls.length === 0 || !urls.every((item) => this.isHttpUrl(item))) {
+					return Response.json({ error: "Invalid payload" }, { status: 400 });
+				}
 			}
 
 			const timestamp = this.subscriptionService.setSubscriptions(
