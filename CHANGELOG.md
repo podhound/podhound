@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Subscriptions: Implement `?since` delta tracking with soft-deletes and migration backfill to prevent duplicate feeds and sync loops (#3, @andriykohut).
-
+- Subscriptions: Reject empty, malformed, and missing-key `PUT` payloads with HTTP 400 to prevent accidental subscription wipes.
+  
 ### Changed
 - Build: Pin Bun version to `1.3.14` across Dockerfile, CI, and `package.json`.
 
