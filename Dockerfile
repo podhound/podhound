@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for Podhound
 
 # Stage 1: Build standalone compiled executable using Bun
-FROM oven/bun:alpine AS builder
+FROM oven/bun:1.3.14-alpine AS builder
 WORKDIR /app
 
 COPY package.json bun.lock ./
