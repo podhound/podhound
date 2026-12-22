@@ -140,8 +140,8 @@ export class SubscriptionsApiRouter implements ApiSubRouter {
 			}
 
 			const body = parsed as Record<string, unknown>;
-			const add = body.add === undefined ? [] : body.add;
-			const remove = body.remove === undefined ? [] : body.remove;
+			const add = body.add ?? [];
+			const remove = body.remove ?? [];
 			if (!this.isStringArray(add) || !this.isStringArray(remove)) {
 				return Response.json({ error: "Invalid JSON body" }, { status: 400 });
 			}

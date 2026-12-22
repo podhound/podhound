@@ -12,7 +12,6 @@ export class SubscriptionService {
 	private getMaxUpdatedAtStmt: Statement;
 	private upsertSubscriptionStmt: Statement;
 	private softDeleteSingleSubscriptionStmt: Statement;
-	private lastTimestampByUser = new Map<number, number>();
 
 	constructor(private db: Database) {
 		this.getSubscriptionsStmt = this.db.prepare(
@@ -37,31 +36,22 @@ export class SubscriptionService {
 		);
 	}
 
-	private getLastTimestamp(userId: number): number {
-		const cached = this.lastTimestampByUser.get(userId);
-		if (cached !== undefined) {
-			return cached;
-		}
+	private getMaxUpdatedAt(userId: number): number {
 		const row = this.getMaxUpdatedAtStmt.get(userId) as {
 			max_updated_at: number | null;
 		} | null;
-		const persisted = row?.max_updated_at ?? 0;
-		if (persisted > 0) {
-			this.lastTimestampByUser.set(userId, persisted);
-		}
-		return persisted;
+		return row?.max_updated_at ?? 0;
 	}
 
 	private getWriteTimestamp(userId: number): {
-		now: number;
 		prev: number;
 		writeTs: number;
 	} {
 		const now = Math.floor(Date.now() / 1000);
-		const prev = this.getLastTimestamp(userId);
-		// Advance by 1s on same-second collisions so clients polling with `since` see subsequent writes.
+		const prev = this.getMaxUpdatedAt(userId);
+		// Advance by 1s on same-second collisions or backward clock jumps so subsequent writes stay > prev.
 		const writeTs = now > prev ? now : prev + 1;
-		return { now, prev, writeTs };
+		return { prev, writeTs };
 	}
 
 	public getSubscriptions(userId: number): string[] {
@@ -75,14 +65,11 @@ export class SubscriptionService {
 		userId: number,
 		since: number,
 	): SubscriptionChanges {
-		const now = Math.floor(Date.now() / 1000);
-		const prev = this.getLastTimestamp(userId);
+		const persisted = this.getMaxUpdatedAt(userId);
 
 		if (!Number.isFinite(since) || since <= 0) {
 			const add = this.getSubscriptions(userId);
-			const timestamp = Math.max(now, prev);
-			this.lastTimestampByUser.set(userId, timestamp);
-			return { add, remove: [], timestamp };
+			return { add, remove: [], timestamp: persisted };
 		}
 
 		const rows = this.getChangesSinceStmt.all(userId, since) as {
@@ -106,9 +93,7 @@ export class SubscriptionService {
 			}
 		}
 
-		const timestamp = Math.max(now, prev, maxUpdatedAt);
-		this.lastTimestampByUser.set(userId, timestamp);
-		return { add, remove, timestamp };
+		return { add, remove, timestamp: Math.max(persisted, maxUpdatedAt) };
 	}
 
 	public setSubscriptions(userId: number, urls: string[]): number {
@@ -116,7 +101,7 @@ export class SubscriptionService {
 			urls.filter((url) => typeof url === "string" && url.length > 0),
 		);
 		return this.db.transaction(() => {
-			const { now, prev, writeTs } = this.getWriteTimestamp(userId);
+			const { prev, writeTs } = this.getWriteTimestamp(userId);
 			let changed = false;
 
 			for (const url of this.getSubscriptions(userId)) {
@@ -139,9 +124,7 @@ export class SubscriptionService {
 				}
 			}
 
-			const timestamp = changed ? writeTs : Math.max(now, prev);
-			this.lastTimestampByUser.set(userId, timestamp);
-			return timestamp;
+			return changed ? writeTs : prev;
 		})();
 	}
 
@@ -154,7 +137,7 @@ export class SubscriptionService {
 			removeList.filter((url) => typeof url === "string" && url.length > 0),
 		);
 		return this.db.transaction(() => {
-			const { now, prev, writeTs } = this.getWriteTimestamp(userId);
+			const { prev, writeTs } = this.getWriteTimestamp(userId);
 			let changed = false;
 
 			for (const url of addList) {
@@ -177,9 +160,7 @@ export class SubscriptionService {
 				}
 			}
 
-			const timestamp = changed ? writeTs : Math.max(now, prev);
-			this.lastTimestampByUser.set(userId, timestamp);
-			return timestamp;
+			return changed ? writeTs : prev;
 		})();
 	}
 }

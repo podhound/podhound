@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { beforeEach, describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { runMigrations } from "../db/migrations";
 import { DeviceService } from "./device-service";
 import { SubscriptionService } from "./subscription-service";
@@ -271,5 +271,74 @@ describe("SubscriptionService", () => {
 		const afterRepeat = subService.getSubscriptionChanges(userId, tsRemoved);
 		expect(afterRepeat.add).toEqual([]);
 		expect(afterRepeat.remove).toEqual([]);
+	});
+
+	it("should not miss writes after restart and backward clock jump following GET ?since=", () => {
+		const nowSpy = spyOn(Date, "now");
+		try {
+			nowSpy.mockReturnValue(1_700_001_000 * 1000);
+			const ts1 = subService.updateSubscriptions(userId, ["url1"], []);
+
+			// Read-only GET at a later wall clock time
+			nowSpy.mockReturnValue(1_700_002_000 * 1000);
+			const beforeRestart = subService.getSubscriptionChanges(userId, ts1);
+			expect(beforeRestart.add).toEqual([]);
+
+			// Server restarts and system clock jumps backward
+			const restartedService = new SubscriptionService(db);
+			nowSpy.mockReturnValue(1_700_001_500 * 1000);
+			const tsNew = restartedService.updateSubscriptions(userId, ["url2"], []);
+
+			expect(tsNew).toBeGreaterThan(beforeRestart.timestamp);
+			const delta = restartedService.getSubscriptionChanges(
+				userId,
+				beforeRestart.timestamp,
+			);
+			expect(delta.add).toEqual(["url2"]);
+		} finally {
+			nowSpy.mockRestore();
+		}
+	});
+
+	it("should not miss writes after restart and backward clock jump on an empty account", () => {
+		const nowSpy = spyOn(Date, "now");
+		try {
+			nowSpy.mockReturnValue(1_700_002_000 * 1000);
+			const beforeRestart = subService.getSubscriptionChanges(userId, 0);
+			expect(beforeRestart.add).toEqual([]);
+
+			const restartedService = new SubscriptionService(db);
+			nowSpy.mockReturnValue(1_700_001_500 * 1000);
+			restartedService.updateSubscriptions(userId, ["url1"], []);
+
+			const delta = restartedService.getSubscriptionChanges(
+				userId,
+				beforeRestart.timestamp,
+			);
+			expect(delta.add).toEqual(["url1"]);
+		} finally {
+			nowSpy.mockRestore();
+		}
+	});
+
+	it("should not miss writes after restart and backward clock jump following a no-op write", () => {
+		const nowSpy = spyOn(Date, "now");
+		try {
+			nowSpy.mockReturnValue(1_700_001_000 * 1000);
+			subService.updateSubscriptions(userId, ["url1"], []);
+
+			nowSpy.mockReturnValue(1_700_002_000 * 1000);
+			const tsNoOp = subService.updateSubscriptions(userId, ["url1"], []);
+
+			const restartedService = new SubscriptionService(db);
+			nowSpy.mockReturnValue(1_700_001_500 * 1000);
+			const tsNew = restartedService.updateSubscriptions(userId, ["url2"], []);
+
+			expect(tsNew).toBeGreaterThan(tsNoOp);
+			const delta = restartedService.getSubscriptionChanges(userId, tsNoOp);
+			expect(delta.add).toEqual(["url2"]);
+		} finally {
+			nowSpy.mockRestore();
+		}
 	});
 });

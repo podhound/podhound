@@ -179,6 +179,45 @@ describe("SubscriptionsApiRouter", () => {
 		});
 	});
 
+	it("should treat null add/remove fields as empty arrays on POST", async () => {
+		const cases = [
+			{
+				body: { add: ["http://new.xml"], remove: null },
+				expectedAdd: ["http://new.xml"],
+				expectedRemove: [],
+			},
+			{
+				body: { add: null, remove: ["http://old.xml"] },
+				expectedAdd: [],
+				expectedRemove: ["http://old.xml"],
+			},
+			{
+				body: { add: null, remove: null },
+				expectedAdd: [],
+				expectedRemove: [],
+			},
+		];
+
+		for (const testCase of cases) {
+			const req = new Request(
+				"http://localhost/api/2/subscriptions/alex/device.json",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(testCase.body),
+				},
+			);
+			const res = await router.handle(req, ["alex", "device.json"]);
+
+			expect(res.status).toBe(200);
+			expect(subServiceMock.updateSubscriptions).toHaveBeenLastCalledWith(
+				1,
+				testCase.expectedAdd,
+				testCase.expectedRemove,
+			);
+		}
+	});
+
 	it("should set subscriptions on PUT and return service timestamp", async () => {
 		const req = new Request(
 			"http://localhost/api/2/subscriptions/alex/device.json",
