@@ -99,6 +99,137 @@ describe("Podhound Core Tests", () => {
 		expect(listData).toEqual(["https://feed.example.com/podcast.xml"]);
 	});
 
+	it("should sync subscription deltas accurately with since across devices", async () => {
+		const basicAuth = btoa("deltauser:password123");
+
+		// Device A uploads initial subscriptions
+		const initialPost = (await api.handle(
+			new Request("http://localhost/api/2/subscriptions/deltauser/devA.json", {
+				method: "POST",
+				headers: {
+					Authorization: `Basic ${basicAuth}`,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({
+					add: [
+						"https://feeds.feedburner.com/ReasonablySound",
+						"https://feed.example.com/show-b.xml",
+					],
+					remove: [],
+				}),
+			}),
+		)) as Response;
+		expect(initialPost.status).toBe(200);
+		const { timestamp: ts1 } = (await initialPost.json()) as {
+			timestamp: number;
+		};
+
+		// Device A re-syncs with since=ts1 -> must get empty delta (no re-add loop)
+		const emptyDeltaRes = (await api.handle(
+			new Request(
+				`http://localhost/api/2/subscriptions/deltauser/devA.json?since=${ts1}`,
+				{
+					method: "GET",
+					headers: { Authorization: `Basic ${basicAuth}` },
+				},
+			),
+		)) as Response;
+		expect(emptyDeltaRes.status).toBe(200);
+		const emptyDelta = (await emptyDeltaRes.json()) as {
+			add: string[];
+			remove: string[];
+			timestamp: number;
+		};
+		expect(emptyDelta.add).toEqual([]);
+		expect(emptyDelta.remove).toEqual([]);
+
+		// Device B does first sync with since=0 -> gets all active subscriptions
+		const devBInitRes = (await api.handle(
+			new Request(
+				"http://localhost/api/2/subscriptions/deltauser/devB.json?since=0",
+				{
+					method: "GET",
+					headers: { Authorization: `Basic ${basicAuth}` },
+				},
+			),
+		)) as Response;
+		expect(devBInitRes.status).toBe(200);
+		const devBInit = (await devBInitRes.json()) as {
+			add: string[];
+			remove: string[];
+			timestamp: number;
+		};
+		expect(devBInit.add).toEqual([
+			"https://feeds.feedburner.com/ReasonablySound",
+			"https://feed.example.com/show-b.xml",
+		]);
+		expect(devBInit.remove).toEqual([]);
+
+		// Device B adds one show and removes another
+		const devBPost = (await api.handle(
+			new Request("http://localhost/api/2/subscriptions/deltauser/devB.json", {
+				method: "POST",
+				headers: {
+					Authorization: `Basic ${basicAuth}`,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({
+					add: ["https://feed.example.com/show-c.xml"],
+					remove: ["https://feed.example.com/show-b.xml"],
+				}),
+			}),
+		)) as Response;
+		expect(devBPost.status).toBe(200);
+
+		// Device A syncs with its previous timestamp -> receives exact delta
+		const devADeltaRes = (await api.handle(
+			new Request(
+				`http://localhost/api/2/subscriptions/deltauser/devA.json?since=${emptyDelta.timestamp}`,
+				{
+					method: "GET",
+					headers: { Authorization: `Basic ${basicAuth}` },
+				},
+			),
+		)) as Response;
+		expect(devADeltaRes.status).toBe(200);
+		const devADelta = (await devADeltaRes.json()) as {
+			add: string[];
+			remove: string[];
+			timestamp: number;
+		};
+		expect(devADelta.add).toEqual(["https://feed.example.com/show-c.xml"]);
+		expect(devADelta.remove).toEqual(["https://feed.example.com/show-b.xml"]);
+
+		// Device A syncs again with updated timestamp -> empty delta
+		const devAFinalRes = (await api.handle(
+			new Request(
+				`http://localhost/api/2/subscriptions/deltauser/devA.json?since=${devADelta.timestamp}`,
+				{
+					method: "GET",
+					headers: { Authorization: `Basic ${basicAuth}` },
+				},
+			),
+		)) as Response;
+		const devAFinal = (await devAFinalRes.json()) as {
+			add: string[];
+			remove: string[];
+		};
+		expect(devAFinal.add).toEqual([]);
+		expect(devAFinal.remove).toEqual([]);
+
+		// Non-delta GET returns only active subscriptions
+		const fullListRes = (await api.handle(
+			new Request("http://localhost/api/2/subscriptions/deltauser/devA.json", {
+				method: "GET",
+				headers: { Authorization: `Basic ${basicAuth}` },
+			}),
+		)) as Response;
+		expect(await fullListRes.json()).toEqual([
+			"https://feeds.feedburner.com/ReasonablySound",
+			"https://feed.example.com/show-c.xml",
+		]);
+	});
+
 	it("should record and query episode actions via episodes and inc-actions endpoints", async () => {
 		const basicAuth = btoa("epuser:password123");
 

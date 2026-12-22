@@ -21,7 +21,7 @@ All API endpoints require **HTTP Basic Auth** (username + password).
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/2/subscriptions/<username>/<device>.json` | Get the list of podcast subscriptions. |
+| `GET` | `/api/2/subscriptions/<username>/<device>.json` | Get the list of podcast subscriptions. Supports `?since=<timestamp>` for delta sync (`add`/`remove`/`timestamp`). |
 | `POST` | `/api/2/subscriptions/<username>/<device>.json` | Update subscriptions. Body: `{ "add": [...], "remove": [...] }`. |
 
 ## Episode Actions
